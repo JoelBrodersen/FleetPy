@@ -169,9 +169,17 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
 
         return waiting_segment, driving_segment
 
-    def normal_percentile(self,mu, var, k_quantile):
-        sigma = np.sqrt(var)
-        return mu + sigma * norm.ppf(k_quantile)
+    def normal_percentile(self,mean, variance, p):
+        return mean + np.sqrt(variance) * norm.ppf(p)
+
+
+    def lognormal_percentile(self,mean, variance, p):
+        sigma_ln_sq = np.log1p(variance / mean**2)
+        mu_ln = np.log(mean) - 0.5 * sigma_ln_sq
+
+        return np.exp(mu_ln + np.sqrt(sigma_ln_sq) * norm.ppf(p))
+
+    
 
     def get_user_trip_segment_tt_variance(self, user_trip_segment_nodes):
         ##
@@ -210,28 +218,41 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
         return segment_tt_list, segment_var_list
 
     def get_segment_offer_tt(self, prq, tt_list, var_list):
-        if (self.reliable_tt_prob in [1, "CLT", "FW", "RK"] and self.reliable_tt_det == 1):
+        if (self.reliable_tt_prob in [1, "CLT_n","CLT_ln","FW", "RK_n","RK_ln"] and self.reliable_tt_det == 1):
             raise ValueError("reliable_tt_prob and reliable_tt_det cannot be used together. Please choose one method for travel time estimation.")
         elif self.reliable_tt_det == 1:
            tt = sum(tt_list)
            offer_tt = float(self.f_det)*tt
         elif self.reliable_tt_prob is not None:
            
-            if self.reliable_tt_prob == "CLT":
+            if self.reliable_tt_prob == "CLT_n":
                 #Central Limit Theorem method for travel time estimation
                 tt = sum(tt_list)
                 var = sum(var_list)
                 offer_tt = self.normal_percentile(tt, var, float(self.k_quantile))
+            elif self.reliable_tt_prob == "CLT_ln":
+                #Central Limit Theorem method for travel time estimation
+                tt = sum(tt_list)
+                var = sum(var_list)
+                offer_tt = self.lognormal_percentile(tt, var, float(self.k_quantile))
             elif self.reliable_tt_prob == "FW":
                 raise NotImplementedError("Fenton-Wilkinson method for travel time estimation is not yet implemented.")
                 # TODO: Implement the Fenton-Wilkinson method for travel time estimation
-            elif self.reliable_tt_prob == "RK":
+            elif self.reliable_tt_prob == "RK_n ":
                 # Rahka-Kaparisas method for travel time estimation
                 tt = sum(tt_list)
                 n = len(tt_list)
                 rel_error = np.sqrt(var_list) / np.asarray(tt_list)
                 var = (tt / n)**2 * np.sum(rel_error)**2
                 offer_tt = self.normal_percentile(tt, var, float(self.k_quantile))
+            
+            elif self.reliable_tt_prob == "RK_ln":
+                # Rahka-Kaparisas method for travel time estimation
+                tt = sum(tt_list)
+                n = len(tt_list)
+                rel_error = np.sqrt(var_list) / np.asarray(tt_list)
+                var = (tt / n)**2 * np.sum(rel_error)**2
+                offer_tt = self.lognormal_percentile(tt, var, float(self.k_quantile))
             else:
                 raise ValueError("Invalid value for reliable_tt_prob. Must be None, 'CLT', 'FW', or 'RK'.")
         else:
