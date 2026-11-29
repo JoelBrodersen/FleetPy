@@ -780,30 +780,7 @@ class SUMOFleetPyServer():
         tt_df["edge_var"]=tt_df['edge_var'].round(3)
         if self.fp_sim_env.scenario_parameters.get("hybrid_router") == 1:
             tt_df = self._get_hybrid_router_tt(tt_df,sim_time) 
-        """
-        if self.fp_sim_env.scenario_parameters.get("reliable_tt_det") == 1:    
-            f_det = self.fp_sim_env.scenario_parameters.get("f_det")
-            if f_det is None:
-                raise ValueError("f_det parameter is not set for reliable_tt_det adjustment")
-            else:
-                print("Applying deterministic reliable travel time adjustment with factor ", self.fp_sim_env.scenario_parameters.get("f_det"))
-            tt_df["edge_tt"] = tt_df["edge_tt"]*float(self.fp_sim_env.scenario_parameters.get("f_det"))
-        elif self.fp_sim_env.scenario_parameters.get("reliable_tt_prob") == 1:
-            # Calculate k-th quantile assuming normal distribution
-            k = self.fp_sim_env.scenario_parameters.get("k_quantile")
-            if k is None:
-                raise ValueError("k_quantile parameter is not set for reliable_tt_prob adjustment")
-            else:
-                k = np.clip(k, 1e-6, 1 - 1e-6)
-                print("Applying probabilistic reliable travel time adjustment with quantile ", self.fp_sim_env.scenario_parameters.get("k_quantile"))
-            mask = tt_df["edge_var"].notna() & (tt_df["edge_var"] > 0)
 
-            tt_df.loc[mask, "edge_tt"] = stats.norm.ppf(
-                k,
-                loc=tt_df.loc[mask, "edge_tt"],
-                scale=np.sqrt(tt_df.loc[mask, "edge_var"])
-            )
-        """
         tt_df = tt_df[["from_node", "to_node", "edge_tt", "edge_var"]]
         return tt_df 
 

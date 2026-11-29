@@ -61,7 +61,7 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
         ## New attributes for offer adjustment:
         self.reliable_tt_det = scenario_parameters.get('reliable_tt_det', 0)
         self.f_det = scenario_parameters.get('f_det', None)
-        self.reliable_tt_prob = scenario_parameters.get('reliable_tt_prob', 0)
+        self.reliable_tt_prob = scenario_parameters.get('reliable_tt_prob', None)
         self.k_quantile = scenario_parameters.get('k_quantile',None)
         self.vid_vehicle_obj_dict = {veh.vid: veh for veh in self.sim_vehicles}
         self.scenario_parameters = scenario_parameters
@@ -174,33 +174,66 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
         return mu + sigma * norm.ppf(k_quantile)
 
     def get_user_trip_segment_tt_variance(self, user_trip_segment_nodes):
-            if len(user_trip_segment_nodes) == 1:
-                raise ValueError("User trip segment must contain at least 2 nodes")
-            elif len(user_trip_segment_nodes) == 0:
-                return 0, 0
-            user_trip_segment_path_nodes = []
-            ## Iterating over legs
-            segment_tt = 0
-            segment_var = 0
-            for i in range(len(user_trip_segment_nodes) - 1):
-                leg_tt = self.routing_engine.return_travel_costs_1to1(user_trip_segment_nodes[i], user_trip_segment_nodes[i + 1])
-                segment_tt += leg_tt[0]
-                leg_nodes = self.routing_engine.return_best_route_1to1(user_trip_segment_nodes[i], user_trip_segment_nodes[i + 1])
-                leg_edges = list(zip(leg_nodes, leg_nodes[1:]))
-                leg_var = sum([float(self.routing_engine.edge_var_dict.get((edge[0], edge[1]),0)) for edge in leg_edges])
-                segment_var += leg_var
+        ##
+        print(f"user_trip_segment_nodes: {user_trip_segment_nodes}")
+        breakpoint()
+        if len(user_trip_segment_nodes) == 1:
+            raise ValueError("User trip segment must contain at least 2 nodes")
+        elif len(user_trip_segment_nodes) == 0:
+            return 0, 0
+        user_trip_segment_path_nodes = []
+        ## Iterating over legs
+        segment_tt_list = []
+        segment_var_list = []
+
+        ## A segment may consist of multiple legs, each leg is defined by two consecutive nodes in the user_trip_segment_nodes list. 
+        ## For each leg, we will find the best route and calculate the travel time and variance for that leg.
+        
+        ## Iterate over legs:
+        for i in range(len(user_trip_segment_nodes) - 1):
+            
+            all_nodes_in_leg = self.routing_engine.return_best_route_1to1(user_trip_segment_nodes[i], user_trip_segment_nodes[i + 1])
+            print(f"leg_nodes: {all_nodes_in_leg}")
+            leg_tt_list = []
+            leg_var_list = []
+            for i in range(len(all_nodes_in_leg) - 1):
+                edge = (all_nodes_in_leg[i], all_nodes_in_leg[i + 1])
+                edge_tt = self.routing_engine.return_travel_costs_1to1((edge[0],None,None), (edge[1],None,None))
+                edge_var = float(self.routing_engine.edge_var_dict.get(edge, 0))
+                leg_tt_list.append(edge_tt[0])
+                leg_var_list.append(edge_var)
+            segment_tt_list.extend(leg_tt_list)
+            segment_var_list.extend(leg_var_list)
+    
 
            
-            return segment_tt, segment_var
+        return segment_tt_list, segment_var_list
 
-    def get_segment_offer_tt(self, prq, tt, var):
-        if (self.reliable_tt_prob == 1 and self.reliable_tt_det == 1):
-            raise ValueError("reliable_tt_prob and reliable_tt_det cannot both be 1 or 0")
+    def get_segment_offer_tt(self, prq, tt_list, var_list):
+        if (self.reliable_tt_prob in [1, "CLT", "FW", "RK"] and self.reliable_tt_det == 1):
+            raise ValueError("reliable_tt_prob and reliable_tt_det cannot be used together. Please choose one method for travel time estimation.")
         elif self.reliable_tt_det == 1:
+           tt = sum(tt_list)
            offer_tt = float(self.f_det)*tt
-        elif self.reliable_tt_prob == 1:
-           offer_tt = self.normal_percentile(tt, var, float(self.k_quantile))
-
+        elif self.reliable_tt_prob is not None:
+           
+            if self.reliable_tt_prob == "CLT":
+                #Central Limit Theorem method for travel time estimation
+                tt = sum(tt_list)
+                var = sum(var_list)
+                offer_tt = self.normal_percentile(tt, var, float(self.k_quantile))
+            elif self.reliable_tt_prob == "FW":
+                raise NotImplementedError("Fenton-Wilkinson method for travel time estimation is not yet implemented.")
+                # TODO: Implement the Fenton-Wilkinson method for travel time estimation
+            elif self.reliable_tt_prob == "RK":
+                # Rahka-Kaparisas method for travel time estimation
+                tt = sum(tt_list)
+                n = len(tt_list)
+                rel_error = np.sqrt(var_list) / np.asarray(tt_list)
+                var = (tt / n)**2 * np.sum(rel_error)**2
+                offer_tt = self.normal_percentile(tt, var, float(self.k_quantile))
+            else:
+                raise ValueError("Invalid value for reliable_tt_prob. Must be None, 'CLT', 'FW', or 'RK'.")
         else:
            offer_tt = float(tt)
         return offer_tt
@@ -222,14 +255,16 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
         """
         if assigned_vehicle_plan is not None:       
             assigned_veh_obj = self.vid_vehicle_obj_dict.get(assigned_vehicle_plan.vid)
-
+            # A segment is defined as a list of nodes that are traversed in order. The first node is the starting point and the last node is the destination. 
+            # The nodes in between are intermediate stops. The waiting segment includes the current vehicle position and all stops up to and including the pick-up stop. The driving segment includes all stops from the pick-up stop up to and including the drop-off stop.
             waiting_segment, driving_segment = self.get_user_trip_segments(assigned_vehicle_plan.list_plan_stops, prq, assigned_veh_obj.pos)
+            print(f"Request {prq.get_rid_struct()} Waiting Segment: {waiting_segment}, Driving Segment: {driving_segment}")
+            breakpoint()
+            waiting_tt_list, waiting_var_list =  self.get_user_trip_segment_tt_variance(waiting_segment)
+            driving_tt_list, driving_var_list =  self.get_user_trip_segment_tt_variance(driving_segment)            
 
-            waiting_tt, waiting_var =  self.get_user_trip_segment_tt_variance(waiting_segment)
-            driving_tt, driving_var =  self.get_user_trip_segment_tt_variance(driving_segment)            
-
-            waiting_offer_tt = self.get_segment_offer_tt(prq,waiting_tt, waiting_var)
-            driving_offer_tt = self.get_segment_offer_tt(prq,driving_tt, driving_var)
+            waiting_offer_tt = self.get_segment_offer_tt(prq,waiting_tt_list, waiting_var_list)
+            driving_offer_tt = self.get_segment_offer_tt(prq,driving_tt_list, driving_var_list)
             #print(f"Request {prq.get_rid_struct()} Transport Times - Waiting Segment: {waiting_offer_tt}, Driving Segment: {driving_offer_tt}")
             
             ## Add Boarding Times for in between stops in waiting and driving segments

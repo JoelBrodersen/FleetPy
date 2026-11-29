@@ -102,7 +102,7 @@ class SimulationRunner:
             sc_df["p_ref"] = [float(row["p_ref"])]
             sc_df["reliable_tt_det"] = [int(row["reliable_tt_det"])]
             sc_df["f_det"] = [float(row["f_det"])]
-            sc_df["reliable_tt_prob"] = [int(row["reliable_tt_prob"])]
+            sc_df["reliable_tt_prob"] = [str(row["reliable_tt_prob"] if not pd.isna(row['reliable_tt_prob']) else None)]
             sc_df["k_quantile"] = [float(row["k_quantile"])]
             sc_df["rtt_corr_add"] = [float(row["rtt_corr_add"])]
             sc_df["op_max_wait_time"] = [float(row["op_max_wait_time"])]
