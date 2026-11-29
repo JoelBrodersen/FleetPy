@@ -173,7 +173,14 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
         return mean + np.sqrt(variance) * norm.ppf(p)
 
 
-    def lognormal_percentile(self,mean, variance, p):
+    def lognormal_percentile(self, mean, variance, p):
+
+        if mean <= 0:
+            return 0.0
+
+        if variance < 0:
+            raise ValueError("Variance must be non-negative.")
+
         sigma_ln_sq = np.log1p(variance / mean**2)
         mu_ln = np.log(mean) - 0.5 * sigma_ln_sq
 
@@ -182,13 +189,10 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
     
 
     def get_user_trip_segment_tt_variance(self, user_trip_segment_nodes):
-        ##
-        print(f"user_trip_segment_nodes: {user_trip_segment_nodes}")
-        breakpoint()
         if len(user_trip_segment_nodes) == 1:
             raise ValueError("User trip segment must contain at least 2 nodes")
         elif len(user_trip_segment_nodes) == 0:
-            return 0, 0
+            return [0], [0]
         user_trip_segment_path_nodes = []
         ## Iterating over legs
         segment_tt_list = []
@@ -201,7 +205,6 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
         for i in range(len(user_trip_segment_nodes) - 1):
             
             all_nodes_in_leg = self.routing_engine.return_best_route_1to1(user_trip_segment_nodes[i], user_trip_segment_nodes[i + 1])
-            print(f"leg_nodes: {all_nodes_in_leg}")
             leg_tt_list = []
             leg_var_list = []
             for i in range(len(all_nodes_in_leg) - 1):
@@ -238,7 +241,7 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
             elif self.reliable_tt_prob == "FW":
                 raise NotImplementedError("Fenton-Wilkinson method for travel time estimation is not yet implemented.")
                 # TODO: Implement the Fenton-Wilkinson method for travel time estimation
-            elif self.reliable_tt_prob == "RK_n ":
+            elif self.reliable_tt_prob == "RK_n":
                 # Rahka-Kaparisas method for travel time estimation
                 tt = sum(tt_list)
                 n = len(tt_list)
@@ -254,7 +257,9 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
                 var = (tt / n)**2 * np.sum(rel_error)**2
                 offer_tt = self.lognormal_percentile(tt, var, float(self.k_quantile))
             else:
-                raise ValueError("Invalid value for reliable_tt_prob. Must be None, 'CLT', 'FW', or 'RK'.")
+                print(f"DEBUG reliable_tt_prob: {self.reliable_tt_prob!r}")
+                print(f"DEBUG type: {type(self.reliable_tt_prob)}")
+                raise ValueError("Invalid value for reliable_tt_prob. Must be None, CLT_n, CLT_ln, FW, RK_n, or RK_ln.")
         else:
            offer_tt = float(tt)
         return offer_tt
@@ -279,8 +284,7 @@ class PoolingInsertionHeuristicOnlyOfferAdjustment(PoolingInsertionHeuristicOnly
             # A segment is defined as a list of nodes that are traversed in order. The first node is the starting point and the last node is the destination. 
             # The nodes in between are intermediate stops. The waiting segment includes the current vehicle position and all stops up to and including the pick-up stop. The driving segment includes all stops from the pick-up stop up to and including the drop-off stop.
             waiting_segment, driving_segment = self.get_user_trip_segments(assigned_vehicle_plan.list_plan_stops, prq, assigned_veh_obj.pos)
-            print(f"Request {prq.get_rid_struct()} Waiting Segment: {waiting_segment}, Driving Segment: {driving_segment}")
-            breakpoint()
+
             waiting_tt_list, waiting_var_list =  self.get_user_trip_segment_tt_variance(waiting_segment)
             driving_tt_list, driving_var_list =  self.get_user_trip_segment_tt_variance(driving_segment)            
 

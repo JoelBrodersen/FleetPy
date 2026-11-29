@@ -67,7 +67,12 @@ class SUMORoute():
         self.departPos  = 0
         self.arrivalPos = "max"
 
-    def transform_route_fp_to_sumo(self):       
+    def transform_route_fp_to_sumo(self): 
+        deduped_route = [n for i, n in enumerate(self.FP_route) if i == 0 or n != self.FP_route[i - 1]]
+        if len(deduped_route) != len(self.FP_route):
+            LOG.warning(f"Removed duplicate consecutive nodes from FleetPy route: {self.FP_route} -> {deduped_route}")
+        self.FP_route = deduped_route
+
         for i in range(0, len(self.FP_route)-1):
             o_node = self.FP_route[i]
             d_node = self.FP_route[i+1]
@@ -262,6 +267,8 @@ class SUMOFleetPyServer():
         collisionPath = os.path.join(results_path, "SumoDumps", "collisionPath.xml") 
         statisticsPath = os.path.join(results_path, "SumoDumps", "statistics.xml") 
         edges_output = os.path.join(results_path, "SumoDumps", "edge-output.xml")
+        sumoLogPath   = os.path.join(results_path, "SumoDumps", "sumo.log")
+        sumoErrorPath = os.path.join(results_path, "SumoDumps", "sumo_errors.log")
   
 
         sumoCmd = [self.sumo_binary, "-c", self.sumo_config_path ,
@@ -283,8 +290,8 @@ class SUMOFleetPyServer():
                 "--time-to-teleport", str(self.fp_sim_env.scenario_parameters.get(G_SUMO_TIME_TO_TELEPORT, 300)),
                 "--time-to-teleport.highways", str(self.fp_sim_env.scenario_parameters.get(G_SUMO_TIME_TO_TELEPORT_HIGHWAYS, 0)),
                 "--eager-insert", str(self.fp_sim_env.scenario_parameters.get(G_SUMO_EAGER_INSERT, False)),
-                "--route-steps",str(1)
-                ]    
+                "--route-steps",str(1),
+                "--error-log", sumoErrorPath] 
      
         traci.start(sumoCmd)
         print(f"SUMO-Simulation Initialized at t={self.fp_sim_env.scenario_parameters.get(G_SIM_START_TIME)}")
